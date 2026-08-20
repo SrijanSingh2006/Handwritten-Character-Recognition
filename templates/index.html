@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neural Ink — Character Recognition</title>
+    <meta name="description" content="AI-powered handwritten character recognition using CNN trained on EMNIST dataset.">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #05000a;
+            --panel: rgba(15, 5, 25, 0.7);
+            --border: rgba(217, 70, 239, 0.25);
+            --text: #fdf4ff;
+            --muted: #e879f9;
+            --neon: #d946ef;
+            --neon-glow: rgba(217, 70, 239, 0.6);
+            --canvas-bg: rgba(5, 0, 15, 0.8);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Outfit', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding: 2rem 1rem;
+            overflow-x: hidden;
+        }
+
+        .bg-scene { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: radial-gradient(circle at 50% 0%, #1a0033, var(--bg) 70%); }
+        .orb { position: absolute; border-radius: 50%; filter: blur(140px); opacity: 0.5; }
+        .orb-1 { width: 600px; height: 600px; background: #6b21a8; top: -200px; right: -150px; animation: drift 25s ease-in-out infinite alternate; }
+        .orb-2 { width: 500px; height: 500px; background: #9d174d; bottom: -150px; left: -100px; animation: drift 20s ease-in-out infinite alternate-reverse; }
+        @keyframes drift { 0% { transform: translate(0,0) scale(1); } 100% { transform: translate(50px,50px) scale(1.1); } }
+
+        #particle-canvas { position: fixed; inset: 0; z-index: -1; opacity: 0.3; }
+
+        .card {
+            background: var(--panel);
+            backdrop-filter: blur(30px);
+            -webkit-backdrop-filter: blur(30px);
+            border: 1px solid var(--border);
+            border-radius: 32px;
+            padding: 3rem;
+            width: 100%;
+            max-width: 560px;
+            box-shadow: 0 0 0 1px rgba(217,70,239,0.1), 0 30px 80px rgba(0,0,0,0.8), inset 0 0 40px rgba(217,70,239,0.05);
+            animation: rise 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+            margin-top: 1rem;
+            position: relative;
+        }
+        @keyframes rise { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: translateY(0); } }
+
+        .header { text-align: center; margin-bottom: 2rem; }
+        .icon-wrap {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 72px; height: 72px; border-radius: 24px;
+            background: linear-gradient(135deg, #7e22ce, #d946ef);
+            border: 2px solid rgba(253, 244, 255, 0.2);
+            box-shadow: 0 0 40px var(--neon-glow);
+            margin-bottom: 1.5rem; font-size: 2.2rem;
+            animation: pulse-glow 3s infinite alternate;
+        }
+        @keyframes pulse-glow { 0% { box-shadow: 0 0 30px rgba(217,70,239,0.4); } 100% { box-shadow: 0 0 60px rgba(217,70,239,0.8); } }
+        
+        h1 {
+            font-size: 2.5rem; font-weight: 800;
+            background: linear-gradient(135deg, #fdf4ff, #d946ef);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            margin-bottom: 0.5rem; letter-spacing: -0.02em;
+        }
+        .subtitle { color: rgba(253,244,255,0.7); font-size: 1rem; font-weight: 300; }
+        .badge { 
+            display: inline-flex; align-items: center; gap: 8px; 
+            background: rgba(217,70,239,0.1); border: 1px solid rgba(217,70,239,0.4); 
+            color: #fdf4ff; font-size: 0.8rem; font-weight: 600; 
+            padding: 6px 16px; border-radius: 100px; margin-top: 1rem; 
+            letter-spacing: 0.05em; text-transform: uppercase; 
+        }
+        .badge::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #22d3ee; box-shadow: 0 0 12px #22d3ee; }
+
+        .divider { height: 1px; background: linear-gradient(to right, transparent, rgba(217,70,239,0.4), transparent); margin: 2rem 0; }
+
+        .canvas-container {
+            display: flex; justify-content: center; position: relative; margin-bottom: 1.5rem;
+        }
+        .canvas-bg {
+            position: relative;
+            background: var(--canvas-bg);
+            border-radius: 24px;
+            padding: 8px;
+            box-shadow: inset 0 0 40px rgba(0,0,0,0.8), 0 0 0 1px rgba(217,70,239,0.2);
+            transition: all 0.3s ease;
+        }
+        .canvas-bg::before {
+            content: ''; position: absolute; inset: 0; border-radius: 24px;
+            background-image: 
+                linear-gradient(rgba(217,70,239,0.1) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(217,70,239,0.1) 1px, transparent 1px);
+            background-size: 40px 40px;
+            background-position: center center;
+            opacity: 0.5; pointer-events: none;
+        }
+        .canvas-bg:hover, .canvas-bg.drawing {
+            box-shadow: inset 0 0 40px rgba(0,0,0,0.8), 0 0 0 1px rgba(217,70,239,0.6), 0 0 60px rgba(217,70,239,0.2);
+        }
+        canvas {
+            display: block;
+            border-radius: 16px;
+            cursor: crosshair;
+            background: transparent;
+            position: relative;
+            z-index: 2;
+            touch-action: none;
+        }
+
+        .btn-row { display: flex; gap: 1rem; margin-top: 1.5rem; }
+        .btn {
+            flex: 1; padding: 1.1rem;
+            border: none; border-radius: 16px; cursor: pointer;
+            font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 1.05rem;
+            transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+            display: flex; align-items: center; justify-content: center; gap: 10px;
+        }
+        .btn-clear { 
+            background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); 
+            color: rgba(255,255,255,0.9); 
+        }
+        .btn-clear:hover { background: rgba(255,255,255,0.1); transform: translateY(-3px); }
+        .btn-predict {
+            background: linear-gradient(135deg, #9333ea, #d946ef);
+            color: white;
+            box-shadow: 0 8px 25px rgba(217,70,239,0.4);
+            border: 1px solid rgba(253,244,255,0.2);
+        }
+        .btn-predict:hover { 
+            transform: translateY(-4px); 
+            box-shadow: 0 12px 35px rgba(217,70,239,0.6); 
+            filter: brightness(1.1); 
+        }
+        .btn-predict:active { transform: translateY(0); }
+
+        .result { display: none; margin-top: 2rem; animation: rise 0.5s ease both; }
+        
+        .prediction-display { text-align: center; margin-bottom: 2rem; }
+        .pred-char {
+            font-size: 6rem; font-weight: 900; line-height: 1;
+            background: linear-gradient(135deg, #fdf4ff, #d946ef);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 0 25px rgba(217,70,239,0.7));
+            animation: popIn 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+        }
+        @keyframes popIn { 0% { transform: scale(0.3) translateY(20px); opacity: 0; } 100% { transform: scale(1) translateY(0); opacity: 1; } }
+        .pred-label { font-size: 0.9rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-top: 0.5rem; }
+
+        .top3-title { font-size: 0.85rem; font-weight: 700; color: rgba(253,244,255,0.6); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 1rem; }
+        .top3-list { display: flex; flex-direction: column; gap: 0.8rem; }
+        .top3-item { display: flex; align-items: center; gap: 1rem; background: rgba(0,0,0,0.3); padding: 10px 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.05); }
+        .top3-char { font-size: 1.4rem; font-weight: 800; width: 32px; text-align: center; color: white; }
+        .top3-track { flex: 1; height: 10px; background: rgba(255,255,255,0.05); border-radius: 100px; overflow: hidden; box-shadow: inset 0 1px 3px rgba(0,0,0,0.5); }
+        .top3-fill { height: 100%; border-radius: 100px; width: 0%; transition: width 1s cubic-bezier(0.16,1,0.3,1); }
+        .top3-pct { font-size: 0.9rem; font-weight: 800; width: 45px; text-align: right; color: #fdf4ff; }
+        .top3-item:nth-child(1) .top3-fill { background: linear-gradient(to right, #d946ef, #9333ea); box-shadow: 0 0 10px rgba(217,70,239,0.5); }
+        .top3-item:nth-child(2) .top3-fill { background: linear-gradient(to right, #8b5cf6, #4f46e5); }
+        .top3-item:nth-child(3) .top3-fill { background: linear-gradient(to right, #0ea5e9, #0284c7); }
+
+        .error-box { text-align: center; padding: 1.2rem; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); border-radius: 12px; color: #fca5a5; font-size: 1rem; font-weight: 600; }
+    </style>
+</head>
+<body>
+    <div class="bg-scene">
+        <div class="orb orb-1"></div>
+        <div class="orb orb-2"></div>
+    </div>
+    <canvas id="particle-canvas"></canvas>
+
+    <div class="card">
+        <div class="header">
+            <div class="icon-wrap">✍️</div>
+            <h1>Neural Ink</h1>
+            <p class="subtitle">AI Handwritten Character Recognition</p>
+            <div class="badge">EMNIST CNN · 62 Classes · 87% Accuracy</div>
+        </div>
+
+        <div class="canvas-container">
+            <div class="canvas-bg" id="canvas-bg">
+                <canvas id="draw-canvas" width="340" height="340"></canvas>
+            </div>
+        </div>
+
+        <div class="btn-row">
+            <button class="btn btn-clear" id="clear-btn">
+                <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"></path></svg>
+                Clear
+            </button>
+            <button class="btn btn-predict" id="predict-btn">
+                <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                Predict Character
+            </button>
+        </div>
+
+        <div class="result" id="result">
+            <div class="divider"></div>
+            <div class="prediction-display">
+                <div class="pred-char" id="pred-char">?</div>
+                <div class="pred-label">Predicted Character</div>
+            </div>
+            <div class="top3-title">Top 3 Probability</div>
+            <div class="top3-list" id="top3-list">
+                <!-- filled dynamically -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Particles
+        const pc = document.getElementById('particle-canvas');
+        const pctx = pc.getContext('2d');
+        function resize() { pc.width = window.innerWidth; pc.height = window.innerHeight; }
+        window.addEventListener('resize', resize); resize();
+        const particles = Array.from({length: 40}, () => ({
+            x: Math.random() * pc.width, y: Math.random() * pc.height,
+            r: Math.random() * 2 + 1, vx: (Math.random() - 0.5) * 0.4, vy: (Math.random() - 0.5) * 0.4,
+            o: Math.random() * 0.4 + 0.1
+        }));
+        function animParticles() {
+            pctx.clearRect(0, 0, pc.width, pc.height);
+            particles.forEach(p => {
+                p.x += p.vx; p.y += p.vy;
+                if (p.x < 0) p.x = pc.width; if (p.x > pc.width) p.x = 0;
+                if (p.y < 0) p.y = pc.height; if (p.y > pc.height) p.y = 0;
+                pctx.beginPath(); pctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                pctx.fillStyle = `rgba(217,70,239,${p.o})`; pctx.fill();
+            });
+            requestAnimationFrame(animParticles);
+        }
+        animParticles();
+
+        // Drawing
+        const canvas = document.getElementById('draw-canvas');
+        const ctx = canvas.getContext('2d');
+        const bg = document.getElementById('canvas-bg');
+        let drawing = false, lastX = 0, lastY = 0;
+
+        // Better brush
+        ctx.lineWidth = 18;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#ffffff';
+        ctx.shadowColor = '#d946ef';
+        ctx.shadowBlur = 10;
+
+        function getPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
+        }
+
+        function startDraw(e) { drawing = true; bg.classList.add('drawing'); const p = getPos(e); [lastX, lastY] = [p.x, p.y]; }
+        function draw(e) {
+            if (!drawing) return;
+            const p = getPos(e);
+            ctx.beginPath(); ctx.moveTo(lastX, lastY); ctx.lineTo(p.x, p.y); ctx.stroke();
+            [lastX, lastY] = [p.x, p.y];
+        }
+        function endDraw() { drawing = false; bg.classList.remove('drawing'); }
+
+        canvas.addEventListener('mousedown', startDraw);
+        canvas.addEventListener('mousemove', draw);
+        window.addEventListener('mouseup', endDraw);
+        
+        canvas.addEventListener('touchstart', (e) => { e.preventDefault(); startDraw(e); }, { passive: false });
+        canvas.addEventListener('touchmove', (e) => { e.preventDefault(); draw(e); }, { passive: false });
+        canvas.addEventListener('touchend', endDraw);
+
+        document.getElementById('clear-btn').addEventListener('click', () => {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            document.getElementById('result').style.display = 'none';
+        });
+
+        document.getElementById('predict-btn').addEventListener('click', async () => {
+            const btn = document.getElementById('predict-btn');
+            const originalHtml = btn.innerHTML;
+            btn.innerHTML = '⏳ Analyzing Data...'; btn.style.opacity = '0.7'; btn.style.pointerEvents = 'none';
+
+            // Extract drawing on black background for model
+            const tmpCanvas = document.createElement('canvas');
+            tmpCanvas.width = canvas.width; tmpCanvas.height = canvas.height;
+            const tCtx = tmpCanvas.getContext('2d');
+            tCtx.fillStyle = '#000000'; tCtx.fillRect(0,0,tmpCanvas.width,tmpCanvas.height);
+            tCtx.drawImage(canvas, 0, 0);
+            
+            const imgData = tmpCanvas.toDataURL('image/png');
+
+            try {
+                const res = await fetch('/predict', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ image: imgData })
+                });
+                const data = await res.json();
+                const resultDiv = document.getElementById('result');
+                resultDiv.style.display = 'block';
+
+                if (data.error) {
+                    resultDiv.innerHTML = `<div class="divider"></div><div class="error-box">⚠️ ${data.error}</div>`;
+                    return;
+                }
+
+                // Animate character
+                const predChar = document.getElementById('pred-char');
+                predChar.style.animation = 'none';
+                void predChar.offsetWidth;
+                predChar.style.animation = '';
+                predChar.textContent = data.prediction;
+
+                // Animate bars
+                const top3 = data.top3 || [{ char: data.prediction, prob: data.confidence }];
+                const list = document.getElementById('top3-list');
+                list.innerHTML = top3.slice(0,3).map(item => {
+                    const pct = Math.round((item.prob || 0) * 100);
+                    return `<div class="top3-item">
+                        <div class="top3-char">${item.char}</div>
+                        <div class="top3-track"><div class="top3-fill" style="width:0%" data-pct="${pct}"></div></div>
+                        <div class="top3-pct">${pct}%</div>
+                    </div>`;
+                }).join('');
+                
+                setTimeout(() => {
+                    list.querySelectorAll('.top3-fill').forEach(el => { el.style.width = el.dataset.pct + '%'; });
+                }, 50);
+
+            } catch(err) {
+                document.getElementById('result').style.display = 'block';
+                document.getElementById('result').innerHTML = '<div class="divider"></div><div class="error-box">⚠️ Server connection failed. Make sure app.py is running.</div>';
+            } finally {
+                btn.innerHTML = originalHtml; btn.style.opacity = ''; btn.style.pointerEvents = '';
+            }
+        });
+    </script>
+</body>
+</html>
